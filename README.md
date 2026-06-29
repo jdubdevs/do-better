@@ -110,4 +110,4 @@ Claude-Code-first, but portable:
 
 ## Author / license
 
-Built by **John Weng** — a practitioner-scholar who got tired of re-correcting his own AI and measured it instead (on his sessions, each *turn* re-read roughly **half a million tokens** of context — the tax this is built to cut). MIT.
+Built by **John Weng** — practitioner-scholar, founder of [Bricolas](https://bricolas.com) and creator of Aperture — who got tired of re-correcting his own AI and measured it instead (on his sessions, each *turn* re-read roughly **half a million tokens** of context — the tax this is built to cut). MIT.
