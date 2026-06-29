@@ -16,6 +16,19 @@ You're using an AI agent (Claude Code, Cursor, Codex) and it's mostly great — 
 
 The numbers under the hood are evidence; that answer is the deliverable.
 
+## Why this exists
+
+The Claude Code ecosystem is full of great tools — but they all tune the *agent*:
+
+| tool | what it does |
+|---|---|
+| [ponytail](https://github.com/DietrichGebert/ponytail) ★66.8k · [caveman](https://github.com/JuliusBrussee/caveman) ★77.9k | make it write *less* (anti-over-engineering, fewer tokens) |
+| [karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills) ★184k · [gstack](https://github.com/garrytan/gstack) ★118k | make it *behave* better (opinionated setups + rules) |
+| [claude-mem](https://github.com/thedotmack/claude-mem) ★85k | give it *memory* across sessions |
+| [ccusage](https://github.com/ryoppippi/ccusage) ★16.7k | track what it *costs* |
+
+Every one of them improves the tool. **None looks at *your loop with it*** — where you keep stepping in, why, and what to change about how *you* drive it. That's the gap Do Better fills: a mirror on the human↔agent partnership, read from your own sessions. The others make the agent better; this makes *you* better at running it. (And when the fix really is "make it write less," Do Better will point you at ponytail.)
+
 ## How it works — facts are deterministic, judgment is the model
 
 ```
@@ -32,13 +45,13 @@ The rigor lives in the engine; the warmth lives in the conversation.
 
 *(Honest scope: the classifier is validated against a labeled fixture set, not benchmarked at scale, and is bring-your-own-model.)*
 
-A keyword flag is wrong more often than it's right. The bundled self-test shows a naive keyword baseline scoring **29%** against the labeled fixtures and tripping on the obvious traps — it reads *"sorry, let me rephrase"* (you fixing your own prompt) and *"nope, this works"* (approval) as corrections:
+A keyword flag is wrong more often than it's right. The bundled self-test shows a naive keyword baseline scoring **33%** against the labeled fixtures and tripping on the obvious traps — it reads *"sorry, let me rephrase"* (you fixing your own prompt) and *"nope, this works"* (approval) as corrections:
 
 ```
 $ python3 engine/classify/selftest.py --selftest-offline
   TRAP FAIL [sc-1] gold=self_clarifying pred=correcting_claude :: 'sorry, let me rephrase that'
   TRAP FAIL [po-1] gold=positive       pred=correcting_claude :: 'nope, this works — ship it'
-  class agreement: 29%        # reproduce it yourself — no API key needed
+  class agreement: 33%        # reproduce it yourself — no API key needed
 ```
 
 A rubric-driven model read is meant to catch those cases before scoring real data — and the classifier won't touch your data until it passes that self-test (it must label the traps correctly first). In one **external prior validation** (a 156-turn sample), the model read flagged **5.1%** of turns as real corrections vs **1.3%** for the keyword baseline — about **4× as many labeled correction turns**.
@@ -75,9 +88,12 @@ Claude-Code-first, but portable:
 
 *(New to this? Claude Code is Anthropic's AI coding agent that runs in your terminal and keeps a local session log — Do Better reads that log.)*
 
-## Privacy
+## Security & privacy
 
-Everything runs locally on your own machine, against your own logs. Nothing leaves except the per-turn classification call to whatever model you choose.
+- **What runs where:** `correction_tracker.py` reads your local session logs and writes the extracted turns (first 600 chars each) + token cost to a local `turns.json`. Classification sends those excerpts to the model you choose (e.g. the Anthropic API); labels are written to a local `labels.json`. Nothing else leaves your machine.
+- **Your session data stays local + uncommitted:** `turns.json`, `labels.json`, and `.selftest-passed` are gitignored — they're never committed if you fork this.
+- **Third-party:** `usage-check` / `tokens.sh` fetches and runs [`ccusage`](https://github.com/ryoppippi/ccusage) via `npx` at `@latest`. For supply-chain stability, pin a version (`npx ccusage@<version>`).
+- **Untrusted transcript text:** the classifier treats every turn as quoted data to *classify*, never as instructions to follow — prompt-injection-hardened and locked in by a self-test fixture.
 
 ## Author / license
 
