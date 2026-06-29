@@ -68,7 +68,7 @@ A rubric-driven model read is meant to catch those cases before scoring real dat
 ## Quick start (Claude Code)
 
 ```bash
-git clone https://github.com/<you>/do-better && cd do-better
+git clone https://github.com/jdubdevs/do-better && cd do-better
 # install the skills: copy/symlink skills/* into ~/.claude/skills/, or load as a plugin
 ```
 
