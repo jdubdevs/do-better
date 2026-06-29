@@ -65,7 +65,7 @@ def extract(path):
                 cost = usage_tokens(mm)
                 if cost:
                     break
-        turns.append({"text": text[:600], "tokens": cost, "det_flag": bool(DET.search(text))})
+        turns.append({"text": text[:600], "ctx_tokens": cost, "det_flag": bool(DET.search(text))})
     return turns
 
 
@@ -76,12 +76,12 @@ def main():
     a = ap.parse_args()
     allt = []
     for p in a.paths:
-        t = extract(p)
-        allt.extend(t)
+        allt.extend(extract(p))
+    allt = [{"id": f"t{k}", **t} for k, t in enumerate(allt)]   # stable per-turn id for the classifier
     json.dump(allt, open(a.out, "w"), indent=1, ensure_ascii=False)
     n = len(allt)
     flagged = sum(1 for t in allt if t["det_flag"])
-    avg = sum(t["tokens"] for t in allt) / max(1, sum(1 for t in allt if t["tokens"]))
+    avg = sum(t["ctx_tokens"] for t in allt) / max(1, sum(1 for t in allt if t["ctx_tokens"]))
     print(f"turns={n}  det_flagged={flagged} ({100*flagged/max(1,n):.1f}%)  avg_ctx_tokens/turn={avg/1000:.0f}k  out={a.out}")
 
 
