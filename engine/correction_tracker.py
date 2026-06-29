@@ -2,10 +2,10 @@
 # /// script
 # requires-python = ">=3.10"
 # ///
-"""correction-tracker — extract John's turns + per-turn context-token cost from
-Claude Code transcripts, for the route-efficiency / correction-frequency metric.
+"""correction-tracker — extract the user's turns + per-turn context-token cost from
+Claude Code transcripts, for the correction-frequency signal.
 
-The DETERMINISTIC extraction core (reusable, no API). Each John-turn gets the
+The DETERMINISTIC extraction core (reusable, no API). Each user-turn gets the
 context-token cost of the assistant response it triggered (input + cache tokens =
 what re-compounded to answer it) + a deterministic frustration pre-flag (NOISY —
 the real signal needs the Haiku intent-pass, which distinguishes correcting-Claude
@@ -23,7 +23,7 @@ DET = re.compile("|".join([
     r"you'?re missing", r"resisting", r"fight(ing)? me", r"frustrat", r"stop asking"]), re.I)
 
 
-def is_john_turn(m):
+def is_user_turn(m):
     if not isinstance(m, dict) or m.get("role") != "user":
         return None
     c = m.get("content", "")
@@ -54,7 +54,7 @@ def extract(path):
             continue
     turns = []
     for i, o in enumerate(msgs):
-        text = is_john_turn(o.get("message", {}))
+        text = is_user_turn(o.get("message", {}))
         if text is None:
             continue
         # context-token cost = the next assistant message's usage (what it re-read to answer)

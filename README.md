@@ -1,50 +1,88 @@
-# oversteer
+# Do Better
 
-**How often did you have to correct your coding agent — and about what?**
+**When your AI coding agent keeps making you step in — point it here, and it tells you why and how to fix it.**
 
-`oversteer` measures the *correction-frequency* of an AI coding-agent loop (Claude Code, etc.) from your real session transcripts: how often you correct the agent, **by type** (routing/load · knowledge · output-quality · context), how often you're *frustrated* (a separate, rarer signal), and what those corrections **cost in tokens**. No off-the-shelf tool measures this — every "frustration" repo is generic ML (video/review emotion); this is the agent-loop version.
+You're working with an AI agent (Claude Code, Cursor, Codex). It's mostly great, but you keep having to correct it — redo the same ask, re-explain a thing you already said, rein it in when it over-builds. *Do Better* reads your own session, finds those moments, names the pattern, and coaches you to steer it better — in plain language, fit to how you actually work.
 
-It's the **observational** half of an agent-efficiency picture. The **controlled** half — A/B-testing a skill or config change on seeded tasks — is what [ponytail's agentic benchmark](https://github.com/DietrichGebert/ponytail/tree/main/benchmarks/agentic) does. oversteer tells you *which corrections actually happen in the wild*; a controlled benchmark tells you *whether a fix removes them*. Use both.
+It is **not** a dashboard. The output is a human answer: *here's where it went sideways, here's why, here's the one thing to change.*
 
-## What it is (and isn't)
+> Built for **Claude Code** (works out of the box). Cursor/Codex users — see [Other agents](#other-agents); you can point your own agent at this repo and have it set itself up.
 
-- **Is:** a passive metric over your own transcripts. Deterministic extraction (free, stdlib) → an LLM intent-classifier (auditable, self-tested) → a correction-rate dashboard.
-- **Isn't:** a benchmark, a linter, or a token-spend meter. For total token spend, use [`ccusage`](https://github.com/ryoppippi/ccusage) — see [TOKEN-SPEND.md](TOKEN-SPEND.md). oversteer only derives the *token cost of corrections* (the re-compound tax), not your bill.
+## Who this is for
 
-## Pipeline
+- People using an AI coding agent who keep having to correct it — from **non-technical "vibe-coders"** who just want it to stop fighting them, to **engineers** running Claude Code all day who want to see where the loop leaks.
+- Anyone who's ever thought *"is this actually helping, or am I just getting better at cleaning up after it?"*
+
+## The suite
+
+| skill | what it answers |
+|---|---|
+| **`do-better`** | the front door — say "do better" / "this is driving me nuts" and it runs the right check and coaches you |
+| **`intent-check`** | *where* do you keep correcting it, and *why* (skipped your process · wrong fact · over-built · lost context) |
+| **`usage-check`** | what is it *costing* you (plain-language token spend) |
+| **`post-mortem`** | a deeper pass when one pattern keeps recurring — offered when the quick check isn't enough |
+
+## How it works — facts are deterministic, judgment is the model
 
 ```
-transcripts.jsonl  --(correction_tracker.py, deterministic, free)-->  turns.json
-turns.json         --(classify/, LLM, temperature 0, SELF-TESTED)-->  labels + dashboard
+your session log ──▶ extractor (deterministic, free) ──▶ classifier (model, self-tested) ──▶ your AI coaches you
+                     pulls the turns + token cost          reads tone/intent                  plain, fit to your setup
 ```
 
-1. **Extract** (deterministic, no API):
-   ```bash
-   ./correction_tracker.py ~/.claude/projects/**/*.jsonl --out turns.json
-   ```
-   Pulls each of *your* turns + the context-token cost of the response it triggered + a noisy keyword pre-flag.
+The split is the point: a **CLI** pulls the evidence (no hallucination), the **model** reads intent and tone, and **your AI** turns it into a plain answer in your words. The rigor lives in the engine; the warmth lives in the conversation.
 
-2. **Classify** (LLM, but only after it passes its self-test — see [SPEC.md](SPEC.md)):
-   ```bash
-   python classify/selftest.py --selftest-offline   # wiring + gate logic, no API, no key
-   python classify/selftest.py --selftest           # validate the classifier on fixtures (small spend)
-   python classify/selftest.py --run turns.json      # classify your real turns -> dashboard
-   ```
-   The classifier **will not score your data until it correctly labels the fixtures** — the trap cases (`"sorry let me rephrase"` = you clarifying *yourself*, not a correction; `"nope, this works"` = positive despite the "nope") must be right or the run is refused. This is borrowed straight from ponytail's `--selftest` discipline.
+## Why a model, not keywords (the honest before/after)
 
-## Why "self-tested" is the whole point
+A naive keyword flag is wrong far more than it's right. On a labeled fixture set, the bundled self-test shows it scoring **29%** and tripping on the obvious traps — it reads *"sorry, let me rephrase"* (you fixing your own prompt) and *"nope, this works"* (approval) as if they were corrections:
 
-A naive keyword flag mislabels ~4× as many turns (validated: 5.1% intent-read vs 1.3% noisy-deterministic on a 156-turn sample). An LLM fixes that — *if you can trust it*. So the classifier is gated: fixed model, temperature 0, a published rubric, every label names the evidence span, and it must pass `fixtures.jsonl` (including the traps) before any real scoring. An un-self-tested classifier is just a vibe.
+```
+$ python3 engine/classify/selftest.py --selftest-offline
+  TRAP FAIL [sc-1] gold=self_clarifying pred=correcting_claude :: 'sorry, let me rephrase that'
+  TRAP FAIL [po-1] gold=positive       pred=correcting_claude :: 'nope, this works — ship it'
+  class agreement: 29%
+```
 
-## The three measures
+A rubric-driven model read fixes that. On a 156-turn sample, the model read flagged **5.1%** of turns as real corrections versus **1.3%** for the keyword baseline — about **4× cleaner** signal. And the classifier won't score your data until it passes that self-test (it must label the traps correctly first) — an un-validated classifier is just a vibe.
 
-| measure | source | scope |
-|---|---|---|
-| **correction-rate by type** | oversteer classifier | the core signal |
-| **frustration-rate** | oversteer classifier | rarer, decoupled from corrections |
-| **token cost of corrections** | extractor (`usage`) × correction labels | the re-compound tax |
-| *total token spend* | **`ccusage`** (external) | your bill — *not* oversteer's job |
+*(Honest scope: validated on a labeled fixture set, not benchmarked at scale. The classifier is bring-your-own-model.)*
 
-## Status
+## Quick start (Claude Code)
 
-Extraction core is production-tested. Classifier ships as a **spec + self-test harness + fixtures** ([SPEC.md](SPEC.md)) — wire it to your LLM of choice (Claude default). MIT.
+```bash
+git clone https://github.com/<you>/do-better && cd do-better
+# point Claude Code at the skills (copy or symlink into ~/.claude/skills/, or install as a plugin)
+```
+
+Then, mid-session, when it frustrates you:
+
+```
+/do-better
+```
+
+It finds your recent session, runs the checks, and talks you through it. No setup files to edit — your AI does the onboarding.
+
+To try the engine directly:
+```bash
+python3 engine/correction_tracker.py ~/.claude/projects/**/*.jsonl --out turns.json
+python3 engine/classify/selftest.py --selftest-offline   # see the gate, no API key needed
+engine/tokens.sh                                          # your spend (via ccusage)
+```
+
+## Other agents <a id="other-agents"></a>
+
+Do Better is **Claude-Code-first**, but portable:
+
+- **Token spend already works elsewhere.** `usage-check` delegates to [`ccusage`](https://github.com/ryoppippi/ccusage), which supports **Codex, OpenCode, and Amp** (`engine/tokens.sh codex`, etc.).
+- **For Cursor / Codex / another agent:** the only Claude-Code-specific piece is *where the session transcript lives* and its JSONL shape (`engine/correction_tracker.py` reads `~/.claude/projects/**/*.jsonl`). The engine is ~90 lines of stdlib + one prompt — so the easiest path is to **point your own agent at this repo and say "set this up for my agent"**: it can read the extractor, find your agent's transcript/log location, and adapt the parser. The classifier prompt + self-test are model- and agent-agnostic as-is.
+
+## What's *Claude Code*? (if you're newer to this)
+
+Claude Code is Anthropic's AI coding agent that runs in your terminal and keeps a local log of each session. Do Better reads that log — locally, nothing uploaded — to show you where the agent and you keep getting crossed up.
+
+## Privacy
+
+Everything runs locally on your own machine, against your own session logs. Nothing is sent anywhere except the per-turn classification call to whatever model you choose to use.
+
+## Author / license
+
+Built by **John Weng** — a practitioner-scholar who got tired of re-correcting his own AI and measured it instead (on his own sessions, each correction re-read roughly **half a million tokens** of context — the tax this is built to cut). MIT.

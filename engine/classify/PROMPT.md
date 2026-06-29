@@ -13,7 +13,7 @@ Return strict JSON, one object per turn:
 - **`neutral`** — a question, an information statement, a status report, small talk. No correction, no directive.
 
 ## `type` — only when `class = correcting_claude`, exactly one:
-- **`routing_load`** — agent didn't load the right skill/card/discipline, or reached for the wrong tool first.
+- **`routing_load`** — agent skipped a process or setup the user established (ignored a stated workflow, didn't run the agreed step), or reached for the wrong tool.
 - **`knowledge`** — agent asserted a wrong fact or didn't verify live/real state.
 - **`output_quality`** — over-engineered, too verbose, wrong register/voice, or drifted from what was proposed/agreed.
 - **`context`** — agent lost or ignored context the user already gave (carry-forward miss, re-surfaced a settled decision, "I told you this already").
