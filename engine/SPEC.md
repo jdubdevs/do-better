@@ -66,3 +66,12 @@ Extend the fixtures as new edge cases surface in real runs — that's how the ga
 ## 5. Why this is the spec, not the implementation
 
 The classifier *call* is a thin LLM request — wire it to the Anthropic API (default), or, in a multi-agent harness, dispatch a sub-agent (no SDK). What matters and what this repo pins down is the **contract + the gate**: the taxonomy, the trap-aware fixtures, and the refuse-until-validated discipline. Swap the model; the self-test keeps it honest.
+
+## 6. Cross-session trend (`trend.py`)
+
+The same taxonomy, rolled over time. `correction_tracker.py` tags every turn with its `session` + `date` (from the transcript's own fields), so a multi-transcript pull stays groupable. `trend.py` takes `turns.json` + `labels.json` and emits, **deterministically**:
+- per-session correction-rate, ordered by date;
+- the correction `type` that recurs across the most sessions (breadth, not raw volume);
+- a **conservative** direction read — earlier-half vs later-half average rate, calling `improving`/`worsening` only on ≥5 points absolute *and* ≥20% relative movement, and refusing to call a direction on fewer than 4 sessions.
+
+Two guards keep it honest: `--min-turns` (default 10) drops stub sessions that would skew the rate, and the classifier is **batched** (40 turns/call) so a large span never overruns the output window. The numbers are evidence; the coaching narrative is the skill's job. The same rule as the single-session dashboard holds — *never claim an improvement the series doesn't show.*

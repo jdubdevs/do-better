@@ -44,19 +44,26 @@ def classify_llm(turns, model=MODEL):
     key = os.environ.get("ANTHROPIC_API_KEY")
     if not key:
         sys.exit("ANTHROPIC_API_KEY not set (needed for --selftest / --run; --selftest-offline needs no key).")
-    user = "Label these turns. Return ONLY a JSON array of objects, one per turn.\n\n" + \
-        json.dumps([{"id": t["id"], "text": t["text"]} for t in turns], ensure_ascii=False)
-    body = json.dumps({
-        "model": model, "max_tokens": 4096, "temperature": 0,
-        "system": PROMPT, "messages": [{"role": "user", "content": user}],
-    }).encode()
-    req = urllib.request.Request(
-        "https://api.anthropic.com/v1/messages", data=body, method="POST",
-        headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        txt = json.loads(r.read())["content"][0]["text"]
-    arr = json.loads(txt[txt.find("["): txt.rfind("]") + 1])
-    return {o["id"]: o for o in arr}
+    # Batch so a cross-session pull (hundreds of turns) never overruns the output
+    # window — one call's JSON array stays well under max_tokens. Labels merge by id.
+    BATCH = 40
+    out = {}
+    for i in range(0, len(turns), BATCH):
+        chunk = turns[i:i + BATCH]
+        user = "Label these turns. Return ONLY a JSON array of objects, one per turn.\n\n" + \
+            json.dumps([{"id": t["id"], "text": t["text"]} for t in chunk], ensure_ascii=False)
+        body = json.dumps({
+            "model": model, "max_tokens": 4096, "temperature": 0,
+            "system": PROMPT, "messages": [{"role": "user", "content": user}],
+        }).encode()
+        req = urllib.request.Request(
+            "https://api.anthropic.com/v1/messages", data=body, method="POST",
+            headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            txt = json.loads(r.read())["content"][0]["text"]
+        arr = json.loads(txt[txt.find("["): txt.rfind("]") + 1])
+        out.update({o["id"]: o for o in arr})
+    return out
 
 
 def score(pred, fixtures):

@@ -11,9 +11,13 @@ what re-compounded to answer it) + a deterministic frustration pre-flag (NOISY �
 the real signal needs the Haiku intent-pass, which distinguishes correcting-Claude
 from self-clarifying from frustrated; this flag just shows the keyword baseline).
 
+Each turn also carries its `session` (id) + `date` (YYYY-MM-DD) so a multi-session
+pull can be grouped into a correction-rate trend over time (see trend.py). Single-
+session callers can ignore those fields — the shape is otherwise unchanged.
+
 Usage: correction-tracker.py <transcript.jsonl> [...] --out turns.json
 """
-import json, sys, re, argparse
+import json, sys, re, argparse, os
 
 DET = re.compile("|".join([
     r"what are you doing", r"what is going on", r"what'?s going on", r"explain yourself",
@@ -52,6 +56,11 @@ def extract(path):
             msgs.append(json.loads(line))
         except Exception:
             continue
+    # session id + date for the trend grouping — from the transcript's own fields,
+    # falling back to the filename stem / file mtime when a line omits them.
+    sess = next((o.get("sessionId") for o in msgs if o.get("sessionId")), None) \
+        or os.path.splitext(os.path.basename(path))[0]
+    sess = sess[:8]
     turns = []
     for i, o in enumerate(msgs):
         text = is_user_turn(o.get("message", {}))
@@ -65,7 +74,18 @@ def extract(path):
                 cost = usage_tokens(mm)
                 if cost:
                     break
-        turns.append({"text": text[:600], "ctx_tokens": cost, "det_flag": bool(DET.search(text))})
+        ts = o.get("timestamp") or ""
+        date = ts[:10] if len(ts) >= 10 and ts[4] == "-" else ""
+        turns.append({"text": text[:600], "ctx_tokens": cost, "det_flag": bool(DET.search(text)),
+                      "session": sess, "date": date})
+    # backfill any blank dates within the session from its first known date (or file mtime)
+    known = next((t["date"] for t in turns if t["date"]), None)
+    if not known:
+        import datetime
+        known = datetime.date.fromtimestamp(os.path.getmtime(path)).isoformat()
+    for t in turns:
+        if not t["date"]:
+            t["date"] = known
     return turns
 
 

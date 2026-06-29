@@ -6,6 +6,10 @@ You're using an AI agent (Claude Code, Cursor, Codex) and it's mostly great — 
 
 > Built for **Claude Code** (works out of the box). On Cursor/Codex, point your own agent at this repo and it can set itself up — see [Other agents](#other-agents).
 
+![Do Better — the across-sessions trend: where you keep correcting your agent, and whether you're getting better at steering it](assets/trend-demo.gif)
+
+<sub>*Illustrative — the wording, numbers, and pattern adapt to your own sessions. Run it on one session, a past session, or across your recent ones (shown here).*</sub>
+
 ## What you get
 
 *Example of what `do-better` hands back (illustrative — your wording adapts to you):*
@@ -61,7 +65,7 @@ A rubric-driven model read is meant to catch those cases before scoring real dat
 | skill | what it answers | when to use it |
 |---|---|---|
 | **`do-better`** | runs the right check and coaches you | start here — "do better" / "this is driving me nuts" |
-| **`intent-check`** | *where* you keep correcting it, and *why* | you're frustrated and want to know what keeps going wrong |
+| **`intent-check`** | *where* you keep correcting it, *why* — for this session, a past one, or a trend across recent sessions (are you improving) | you're frustrated and want to know what keeps going wrong — or whether your steering is getting better over time |
 | **`usage-check`** | what it's *costing* you (plain spend) | "am I burning money on this?" |
 | **`post-mortem`** | a deeper pass on a recurring pattern | the same thing keeps happening — offered when the quick check isn't enough |
 
@@ -78,6 +82,15 @@ Then mid-session, when it frustrates you: **`/do-better`**. After the skills are
 python3 engine/correction_tracker.py ~/.claude/projects/**/*.jsonl --out turns.json
 python3 engine/classify/selftest.py --selftest-offline   # the gate, no key needed
 engine/tokens.sh                                          # your spend (via ccusage)
+```
+
+**Across sessions (the trend):** pass several transcripts and roll the labels into a correction-rate-over-time read — is the same thing recurring, and are you getting better at steering it?
+
+```bash
+# newest 10 sessions -> extract (carries session + date) -> classify -> trend
+python3 engine/correction_tracker.py $(ls -t ~/.claude/projects/**/*.jsonl | head -10) --out turns.json
+python3 engine/classify/selftest.py --run turns.json      # writes engine/classify/labels.json
+python3 engine/trend.py turns.json                        # per-session rate + recurring type + direction
 ```
 
 ## Other agents <a id="other-agents"></a>
