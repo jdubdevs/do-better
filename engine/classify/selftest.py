@@ -33,9 +33,43 @@ def load_fixtures():
     return [json.loads(l) for l in FIXTURES.read_text().splitlines() if l.strip()]
 
 
+# --- schema readers (v2 fields, with fallback to the v1 single-class shape) -------
+# v1 asked one mutually-exclusive class per turn. Measured on a real 4,875-turn corpus,
+# 12 independent raters agreed only 38% of the time — because real turns are compound
+# ("yes to that — but the CTA is off-brand") and each rater picked a different one of
+# several true labels. Asking "does this turn CONTAIN a correction?" as its own binary
+# measured 79% agreement on the same turns. So the rate now comes from Q1, and the
+# 5-class label is kept as description only.
+def lab_is_correction(lab):
+    if "contains_correction" in lab:
+        return bool(lab["contains_correction"])
+    return lab.get("class") == "correcting_claude"          # v1 labels
+
+
+def lab_types(lab):
+    t = lab.get("correction_types")
+    if isinstance(t, list):
+        return [x for x in t if x]
+    return [lab["type"]] if lab.get("type") else []          # v1 labels
+
+
+def gold_is_correction(f):
+    if "gold_contains_correction" in f:
+        return bool(f["gold_contains_correction"])
+    return f["gold_class"] == "correcting_claude"
+
+
+def gold_types(f):
+    if isinstance(f.get("gold_types"), list):
+        return [x for x in f["gold_types"] if x]
+    return [f["gold_type"]] if f.get("gold_type") else []
+
+
 def baseline_label(text):
-    # crude: any keyword hit -> "correcting_claude". This is the thing that's WRONG.
-    return "correcting_claude" if DET.search(text) else "neutral"
+    # crude: any keyword hit -> correction. This is the thing that's WRONG.
+    hit = bool(DET.search(text))
+    return {"contains_correction": hit, "correction_types": [],
+            "class": "correcting_claude" if hit else "neutral"}
 
 
 def classify_llm(turns, model=MODEL):
@@ -67,31 +101,43 @@ def classify_llm(turns, model=MODEL):
 
 
 def score(pred, fixtures):
-    """Returns (trusted: bool, report: list[str])."""
-    rep, trap_fail, recall_fail, type_ok, type_n, cls_ok = [], 0, 0, 0, 0, 0
+    """Returns (trusted: bool, report: list[str]).
+
+    Gates on Q1 (contains_correction) — the field the rate is computed from.
+    `class` is scored but held to a looser bar: it is descriptive, and on compound
+    turns two careful raters can reasonably differ without harming the measurement.
+    """
+    rep, trap_fail, recall_fail, cls_ok = [], 0, 0, 0
+    q1_ok, type_ok, type_n = 0, 0.0, 0
     for f in fixtures:
         p = pred.get(f["id"], {})
-        pc, gc = p.get("class"), f["gold_class"]
-        cls_ok += (pc == gc)
-        # trap gate
-        if gc in ("self_clarifying", "positive") and pc == "correcting_claude":
-            trap_fail += 1; rep.append(f"  TRAP FAIL [{f['id']}] gold={gc} pred=correcting_claude :: {f['text']!r}")
-        # recall gate
-        if gc == "correcting_claude" and pc != "correcting_claude":
-            recall_fail += 1; rep.append(f"  RECALL FAIL [{f['id']}] missed a real correction :: {f['text']!r}")
-        # type gate
-        if gc == "correcting_claude":
-            type_n += 1; type_ok += (p.get("type") == f["gold_type"])
+        gq1, pq1 = gold_is_correction(f), lab_is_correction(p)
+        q1_ok += (gq1 == pq1)
+        cls_ok += (p.get("class") == f["gold_class"])
+        # trap gate — called a correction where there is none
+        if not gq1 and pq1:
+            trap_fail += 1
+            rep.append(f"  TRAP FAIL [{f['id']}] gold=no-correction pred=correction :: {f['text']!r}")
+        # recall gate — missed a real correction
+        if gq1 and not pq1:
+            recall_fail += 1
+            rep.append(f"  RECALL FAIL [{f['id']}] missed a real correction :: {f['text']!r}")
+        # type gate — set overlap (Jaccard), since types are multi-label now
+        if gq1:
+            type_n += 1
+            g, q = set(gold_types(f)), set(lab_types(p))
+            type_ok += (len(g & q) / len(g | q)) if (g | q) else 1.0
     n = len(fixtures)
-    cls_rate = cls_ok / n
+    q1_rate, cls_rate = q1_ok / n, cls_ok / n
     type_rate = (type_ok / type_n) if type_n else 1.0
     gates = {
         "trap (must be 0 fails)": trap_fail == 0,
         "recall (must be 0 misses)": recall_fail == 0,
-        "type >= 80%": type_rate >= 0.80,
-        "overall class >= 85%": cls_rate >= 0.85,
+        "contains_correction >= 90%": q1_rate >= 0.90,
+        "type overlap >= 70%": type_rate >= 0.70,
+        "class (descriptive) >= 70%": cls_rate >= 0.70,
     }
-    rep.append(f"  class agreement: {cls_rate:.0%} | type agreement: {type_rate:.0%}")
+    rep.append(f"  contains_correction: {q1_rate:.0%} | type overlap: {type_rate:.0%} | class: {cls_rate:.0%}")
     for g, ok in gates.items():
         rep.append(f"  [{'PASS' if ok else 'FAIL'}] {g}")
     return all(gates.values()), rep
@@ -100,7 +146,7 @@ def score(pred, fixtures):
 def cmd_offline(fx):
     print("== --selftest-offline (no API) ==")
     print(f"fixtures: {len(fx)} parsed from {FIXTURES.name}")
-    base = {f["id"]: {"class": baseline_label(f["text"])} for f in fx}
+    base = {f["id"]: baseline_label(f["text"]) for f in fx}
     trusted, rep = score(base, fx)
     print("\nDeterministic keyword baseline scored against gold (this is what the LLM must BEAT):")
     print("\n".join(rep))
@@ -130,12 +176,13 @@ def cmd_run(fx, turns_path):
     rows = turns if isinstance(turns, list) else turns.get("turns", [])
     pred = classify_llm(rows)
     (HERE / "labels.json").write_text(json.dumps(pred, indent=2, ensure_ascii=False))
-    corr = [r for r in rows if pred.get(r["id"], {}).get("class") == "correcting_claude"]
+    corr = [r for r in rows if lab_is_correction(pred.get(r["id"], {}))]
     by_type, frust, tok = {}, 0, 0
     for r in rows:
         p = pred.get(r["id"], {})
-        if p.get("class") == "correcting_claude":
-            by_type[p.get("type")] = by_type.get(p.get("type"), 0) + 1
+        if lab_is_correction(p):
+            for ty in (lab_types(p) or ["unspecified"]):
+                by_type[ty] = by_type.get(ty, 0) + 1   # multi-label: a turn can add to 2 types
             tok += r.get("ctx_tokens", 0)
         frust += bool(p.get("frustrated"))
     n = len(rows) or 1

@@ -60,6 +60,29 @@ $ python3 engine/classify/selftest.py --selftest-offline
 
 A rubric-driven model read is meant to catch those cases before scoring real data — and the classifier won't touch your data until it passes that self-test (it must label the traps correctly first). In one **external prior validation** (a 156-turn sample), the model read flagged **5.1%** of turns as real corrections vs **1.3%** for the keyword baseline — about **4× as many labeled correction turns**.
 
+## Two questions, not one — and why
+
+Early versions asked for **one mutually-exclusive class per turn**. That works on tidy fixtures and falls apart on real messages, because real messages are compound:
+
+> *"4 - yes sounds good | the CTA — did you create that? that is not our brand voice at all"*
+
+That single turn is an approval, a question, **and** a correction. Any one-label scheme forces a rater to pick, and different raters pick differently.
+
+**Measured, on a 4,875-turn corpus with 12 independent raters labeling the same 24 turns:**
+
+| question asked | inter-rater agreement |
+|---|---:|
+| one mutually-exclusive class per turn | **38%** (0 of 24 unanimous) |
+| "does this turn *contain* a correction?" | **79%** |
+
+So the schema splits the two:
+
+- **`contains_correction`** (bool) — **the metric.** True if *any part* of the turn tells the agent it got something wrong, even when the rest is praise or a new instruction. This is what the correction-rate is computed from.
+- **`correction_types`** (array) — zero-to-many, because one turn can be both a wrong fact *and* a carry-forward miss.
+- **`class`** — the dominant intent, kept as **description only**. It's allowed to disagree with `contains_correction`, and often should: *"perfect, ship it — though the header still uses the old logo"* is `class: positive` **and** `contains_correction: true`.
+
+The self-test gates hard on the binary (≥90%, zero traps, zero recall misses) and holds the descriptive class to a looser bar, since a debatable dominant-intent label no longer corrupts the measurement. Older `labels.json` files in the single-class shape still read — both `trend.py` and the dashboard fall back automatically.
+
 ## The suite
 
 | skill | what it answers | when to use it |

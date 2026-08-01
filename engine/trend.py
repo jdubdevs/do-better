@@ -24,6 +24,23 @@ from collections import defaultdict
 CORR = "correcting_claude"
 
 
+# The rate comes from Q1 (contains_correction), not from the descriptive 5-class label.
+# Real turns are compound — "yes to that, but the CTA is off-brand" is an approval AND a
+# correction — and forcing one class onto them measured 38% inter-rater agreement vs 79%
+# for the binary. Falls back to the v1 single-class shape so older labels.json still read.
+def is_correction(lab):
+    if "contains_correction" in lab:
+        return bool(lab["contains_correction"])
+    return lab.get("class") == CORR
+
+
+def corr_types(lab):
+    t = lab.get("correction_types")
+    if isinstance(t, list):
+        return [x for x in t if x]
+    return [lab["type"]] if lab.get("type") else []
+
+
 def load(p):
     return json.loads(Path(p).read_text())
 
@@ -44,10 +61,10 @@ def build(turns, labels):
         corr, by_type, frust, tok = [], {}, 0, 0
         for r in rows:
             lab = labels.get(r["id"], {})
-            if lab.get("class") == CORR:
+            if is_correction(lab):
                 corr.append(r)
-                ty = lab.get("type") or "unspecified"
-                by_type[ty] = by_type.get(ty, 0) + 1
+                for ty in (corr_types(lab) or ["unspecified"]):
+                    by_type[ty] = by_type.get(ty, 0) + 1   # multi-label: one turn may add to 2
                 tok += r.get("ctx_tokens", 0)
             frust += bool(lab.get("frustrated"))
         dom = max(by_type.items(), key=lambda x: x[1])[0] if by_type else None
