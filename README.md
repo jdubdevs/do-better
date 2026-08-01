@@ -133,4 +133,6 @@ Claude-Code-first, but portable:
 
 ## Author / license
 
-Built by **John Weng** — practitioner-scholar, founder of [Bricolas](https://bricolas.com) and creator of Aperture — who got tired of re-correcting his own AI and measured it instead (on his sessions, each *turn* re-read roughly **half a million tokens** of context — the tax this is built to cut). MIT.
+Built by **John Weng** — practitioner-scholar, founder of [Bricolas](https://bricolas.com) and creator of Aperture — who got tired of re-correcting his own AI and measured it instead. MIT.
+
+**What the tax actually is (measured, 2026-08, 178 sessions / 4,875 turns):** every turn re-reads roughly **half a million tokens** of context — but correction turns are only **4.2%** of that total. So the cost of over-correcting your agent is **not** mainly tokens; it's your attention and your turns. This tool is pointed at the second one. (Earlier copy here implied the token cost was the headline — the measurement says otherwise, and it's kept honest rather than quietly dropped.)

@@ -191,7 +191,11 @@ def cmd_run(fx, turns_path):
     for t, c in sorted(by_type.items(), key=lambda x: -x[1]):
         print(f"   {t:14} {c}")
     print(f"frustration-rate: {frust/n:.1%}")
-    print(f"token cost of corrections: {tok:,} ctx-tokens (the re-compound tax)")
+    tot_tok = sum(r.get("ctx_tokens", 0) for r in rows)
+    share = (100 * tok / tot_tok) if tot_tok else 0
+    print(f"ctx-tokens in correction turns: {tok:,} of {tot_tok:,} ({share:.1f}%)")
+    print("   (measured across 178 sessions this runs ~4% — the real cost of correcting is")
+    print("    your attention and your turns, not tokens. Read the rate, not this number.)")
     print(f"per-turn labels + evidence -> {(HERE/'labels.json')}")
     return 0
 
