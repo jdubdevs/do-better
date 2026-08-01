@@ -27,6 +27,19 @@ DET = re.compile("|".join([
     r"you'?re missing", r"resisting", r"fight(ing)? me", r"frustrat", r"stop asking"]), re.I)
 
 
+# Claude Code stores machine-generated content with role="user" too — tool results,
+# background-task notifications, and messages relayed from peer agent sessions. Those
+# are NOT the human, and they are the worst possible thing to score: they are full of
+# imperative, corrective-sounding text, so they land as false "corrections". They also
+# arrive WRAPPED ("Another Claude session sent a message: <agent-message ..."), so a
+# leading "<" test misses them — measured on a 5,169-turn corpus, every such marker sat
+# at offset 1-60, none at 0.
+MACHINE = re.compile(
+    r"<(agent-message|task-notification|cross-session-message|system-reminder"
+    r"|local-command-stdout|local-command-stderr|command-name|command-message)\b"
+    r"|SYSTEM NOTIFICATION - NOT USER INPUT", re.I)
+
+
 def is_user_turn(m):
     if not isinstance(m, dict) or m.get("role") != "user":
         return None
@@ -35,6 +48,10 @@ def is_user_turn(m):
         return None
     c = c.strip()
     if not c or c[0] == "<" or "command-name" in c or "local-command" in c or c[:40].find("stdout") >= 0:
+        return None
+    # Scan a leading window, not just position 0 — enough to catch the wrapper prefix,
+    # narrow enough that a human turn quoting one of these later still counts.
+    if MACHINE.search(c[:200]):
         return None
     return c
 
